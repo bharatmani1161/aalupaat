@@ -1,4 +1,4 @@
-name: AALUPAAT Panel candidate build
+name: AALUPAAT Widgets candidate build
 on:
   workflow_dispatch:
   push:
@@ -1188,6 +1188,228 @@ jobs:
           git add -N app/src/main/kotlin/org/aalupaat/home/DesktopNotifications.kt
           git diff --binary > evidence/PANEL_SOURCE.patch
           printf '%s\n' 'Panel candidate; optional notification access, app names only, no persistence; physical tests pending.' > evidence/DESKTOP_SCOPE.txt
+      - name: Apply native widget hosting and clean desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'WIDGETCODE'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          root=Path("app/src/main")
+          kt=root/"kotlin/org/aalupaat/home"
+          p=kt/"MainActivity.kt"
+          s=p.read_text()
+          def once(s,a,b):
+              assert s.count(a)==1, repr(a[:120])
+              return s.replace(a,b,1)
+          s=once(s,'    private var apps by mutableStateOf<List<Launchable>>(emptyList())','''    private lateinit var desktopWidgets: DesktopWidgets
+              private var apps by mutableStateOf<List<Launchable>>(emptyList())''')
+          s=once(s,'        setContent { HomeUi() }','''        desktopWidgets = DesktopWidgets(this)
+                  setContent { HomeUi() }''')
+          s=once(s,'        super.onStart()','        super.onStart()\n        desktopWidgets.start()')
+          s=once(s,'        super.onStop()','        desktopWidgets.stop()\n        super.onStop()')
+          s=once(s,'                        prefs.edit().clear().apply()','                        desktopWidgets.clear()\n                        prefs.edit().clear().apply()')
+          s=once(s,'            var selectedId by rememberSaveable { mutableStateOf<String?>(null) }','''            var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+                      var widgetPicker by rememberSaveable { mutableStateOf(false) }
+                      var widgetPackage by rememberSaveable { mutableStateOf<String?>(null) }
+                      if (widgetPicker) WidgetPicker(desktopWidgets, widgetPackage, close = { widgetPicker = false })''')
+          s=once(s,'                        TextButton(onClick = { selectedId = null; openAppInfo(app) })','''                        if (desktopWidgets.providers(app.component.packageName).isNotEmpty()) TextButton(onClick = {
+                                      selectedId = null; widgetPackage = app.component.packageName; widgetPicker = true
+                                  }) { Text(stringResource(R.string.add_real_widget)) }
+                                  TextButton(onClick = { selectedId = null; openAppInfo(app) })''')
+          s=once(s,'                                item { Text(stringResource(R.string.app_actions_hint), style = MaterialTheme.typography.bodySmall) }','                                if (tab == 1) item { Text(stringResource(R.string.app_actions_hint), style = MaterialTheme.typography.bodySmall) }')
+          s=once(s,'                                    if (showWidget) item { HomeWidget() }','''                                    if (showWidget && layoutMode != 2) item { HomeWidget() }
+                                              if (layoutMode != 2) items(desktopWidgets.ids, key = { "widget_" + it }) { id ->
+                                                  HostedDesktopWidget(desktopWidgets, id)
+                                              }''')
+          s=once(s,'                                    item { Row(verticalAlignment = Alignment.CenterVertically) {\n                                        Text(stringResource(R.string.pinned), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))\n                                        TextButton(onClick = { navigate(1) }) { Text(stringResource(R.string.open_apps)) }\n                                    } }','')
+          s=once(s,'                                item { OutlinedTextField(value = query,','                                if (tab == 1) item { OutlinedTextField(value = query,')
+          s=once(s,'                                item { LocalSwitch(R.string.show_widget, showWidget) { updateOption("show_widget", it) } }','''                                item {
+                                              Text(stringResource(R.string.widgets_group), style = MaterialTheme.typography.titleMedium)
+                                              TextButton(onClick = { widgetPackage = null; widgetPicker = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.add_real_widget)) }
+                                              desktopWidgets.ids.forEach { id ->
+                                                  Row(verticalAlignment = Alignment.CenterVertically) {
+                                                      Text(desktopWidgets.label(id), modifier = Modifier.weight(1f))
+                                                      TextButton(onClick = { desktopWidgets.remove(id) }) { Text(stringResource(R.string.remove_real_widget)) }
+                                                  }
+                                              }
+                                              LocalSwitch(R.string.show_widget, showWidget) { updateOption("show_widget", it) }
+                                          }''')
+          s=once(s,'                                item { HorizontalDivider(); LocalSwitch(R.string.care, careOpen) { careOpen = it } }','''                                item {
+                                              Text(stringResource(R.string.tools_group), style = MaterialTheme.typography.titleMedium)
+                                              OutlinedButton(onClick = { try {
+                                                  startActivity(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
+                                              } catch (e: Exception) { error = R.string.error_launch } }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.camera_shortcut)) }
+                                          }
+                                          item { HorizontalDivider(); LocalSwitch(R.string.care, careOpen) { careOpen = it } }''')
+          p.write_text(s)
+          (kt/"DesktopWidgets.kt").write_text("""package org.aalupaat.home
+          
+          import android.app.Activity
+          import android.appwidget.AppWidgetHost
+          import android.appwidget.AppWidgetManager
+          import android.appwidget.AppWidgetProviderInfo
+          import android.content.Intent
+          import android.os.Process
+          import android.os.Bundle
+          import androidx.activity.ComponentActivity
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.res.stringResource
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.viewinterop.AndroidView
+          
+          internal class DesktopWidgets(private val activity: ComponentActivity) {
+              private val prefs = activity.getSharedPreferences("widget_host", Activity.MODE_PRIVATE)
+              private val manager = AppWidgetManager.getInstance(activity)
+              private val host = AppWidgetHost(activity, 12012)
+              var ids by mutableStateOf(prefs.getStringSet("ids", emptySet()).orEmpty().mapNotNull { it.toIntOrNull() }.distinct().sorted().take(4))
+                  private set
+              var error by mutableStateOf(false)
+                  private set
+              private var pending = prefs.getInt("pending", -1)
+              private val bind = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+                  if (result.resultCode == Activity.RESULT_OK && manager.getAppWidgetInfo(pending) != null) configure()
+                  else cancel()
+              }
+              private val config = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+                  if (result.resultCode == Activity.RESULT_OK) finish() else cancel()
+              }
+              fun start() { try { host.startListening() } catch (_: Exception) { error = true } }
+              fun stop() { try { host.stopListening() } catch (_: Exception) {} }
+              fun providers(packageName: String? = null): List<AppWidgetProviderInfo> = try {
+                  manager.getInstalledProvidersForProfile(Process.myUserHandle())
+                      .filter { packageName == null || it.provider.packageName == packageName }
+                      .sortedBy { it.loadLabel(activity.packageManager).toString().lowercase() }
+              } catch (_: Exception) { emptyList() }
+              fun label(id: Int): String = try { manager.getAppWidgetInfo(id)?.loadLabel(activity.packageManager)?.toString() ?: activity.getString(R.string.widget_unavailable) } catch (_: Exception) { activity.getString(R.string.widget_unavailable) }
+              fun add(info: AppWidgetProviderInfo) {
+                  if (pending != -1 || ids.size >= 4) return
+                  error = false
+                  try {
+                      pending = host.allocateAppWidgetId()
+                      prefs.edit().putInt("pending", pending).apply()
+                      if (manager.bindAppWidgetIdIfAllowed(pending, info.provider)) configure()
+                      else bind.launch(Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pending).putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider))
+                  } catch (_: Exception) { error = true; cancel() }
+              }
+              private fun configure() {
+                  val info = manager.getAppWidgetInfo(pending)
+                  if (info == null) { cancel(); return }
+                  if (info.configure == null) finish()
+                  else try {
+                      config.launch(Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE).setComponent(info.configure).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pending))
+                  } catch (_: Exception) { error = true; cancel() }
+              }
+              private fun finish() {
+                  if (pending == -1 || manager.getAppWidgetInfo(pending) == null) { cancel(); return }
+                  ids = (ids + pending).distinct().sorted()
+                  pending = -1
+                  prefs.edit().putStringSet("ids", ids.map(Int::toString).toSet()).remove("pending").apply()
+              }
+              private fun cancel() {
+                  if (pending != -1) try { host.deleteAppWidgetId(pending) } catch (_: Exception) {}
+                  pending = -1
+                  prefs.edit().remove("pending").apply()
+              }
+              fun remove(id: Int) {
+                  try { host.deleteAppWidgetId(id) } catch (_: Exception) {}
+                  ids = ids.filterNot { it == id }
+                  prefs.edit().putStringSet("ids", ids.map(Int::toString).toSet()).remove("height_$id").apply()
+              }
+              fun clear() { cancel(); ids.toList().forEach(::remove); prefs.edit().clear().apply() }
+              fun height(id: Int) = prefs.getInt("height_$id", 140).coerceIn(100, 360)
+              fun resize(id: Int, height: Int) { prefs.edit().putInt("height_$id", height.coerceIn(100, 360)).apply() }
+              fun view(id: Int): android.view.View = try {
+                  val info = manager.getAppWidgetInfo(id)
+                  if (info != null) host.createView(activity, id, info)
+                  else android.widget.TextView(activity).apply { setText(R.string.widget_unavailable) }
+              } catch (_: Exception) { android.widget.TextView(activity).apply { setText(R.string.widget_unavailable) } }
+              fun size(id: Int, width: Int, height: Int) {
+                  try {
+                      manager.updateAppWidgetOptions(id, Bundle().apply {
+                          putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, width)
+                          putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, width)
+                          putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, height)
+                          putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, height)
+                      })
+                  } catch (_: Exception) {}
+              }
+          }
+          
+          @Composable internal fun WidgetPicker(widgets: DesktopWidgets, packageName: String?, close: () -> Unit) {
+              val providers = remember(packageName) { widgets.providers(packageName) }
+              val context = androidx.compose.ui.platform.LocalContext.current
+              AlertDialog(onDismissRequest = close, title = { Text(stringResource(R.string.add_real_widget)) },
+                  text = {
+                      Column {
+                          if (widgets.ids.size >= 4) Text(stringResource(R.string.widget_limit))
+                          else if (providers.isEmpty()) Text(stringResource(R.string.widget_unavailable))
+                          else LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                              items(providers, key = { it.provider.flattenToString() }) { provider ->
+                                  TextButton(onClick = { close(); widgets.add(provider) }, modifier = Modifier.fillMaxWidth()) {
+                                      Text(provider.loadLabel(context.packageManager).toString())
+                                  }
+                              }
+                          }
+                      }
+                  }, confirmButton = { TextButton(onClick = close) { Text(stringResource(R.string.dismiss)) } })
+          }
+          
+          @Composable internal fun HostedDesktopWidget(widgets: DesktopWidgets, id: Int) {
+              var height by remember(id) { mutableIntStateOf(widgets.height(id)) }
+              BoxWithConstraints(Modifier.fillMaxWidth()) {
+                  val width = maxWidth.value.toInt().coerceAtLeast(1)
+                  LaunchedEffect(id, width, height) { widgets.size(id, width, height) }
+                  Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface) {
+                      Column(Modifier.fillMaxWidth().padding(4.dp)) {
+                          AndroidView(factory = { widgets.view(id) }, modifier = Modifier.fillMaxWidth().height(height.dp))
+                          Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                              TextButton(enabled = height > 100, onClick = { height = (height - 40).coerceAtLeast(100); widgets.resize(id, height) }) { Text(stringResource(R.string.widget_smaller)) }
+                              TextButton(enabled = height < 360, onClick = { height = (height + 40).coerceAtMost(360); widgets.resize(id, height) }) { Text(stringResource(R.string.widget_larger)) }
+                              TextButton(onClick = { widgets.remove(id) }) { Text(stringResource(R.string.remove_real_widget)) }
+                          }
+                      }
+                  }
+              }
+          }
+          """)
+          for i,folder in enumerate(["values","values-ne"]):
+              p=root/"res"/folder/"strings.xml"
+              s=p.read_text()
+              for key,vals in {
+                  "add_real_widget":("Add widget","विजेट थप्नुहोस्"),
+                  "remove_real_widget":("Remove","हटाउनुहोस्"),
+                  "widget_smaller":("Smaller","सानो"),
+                  "widget_larger":("Larger","ठूलो"),
+                  "widget_limit":("Up to four widgets can be placed on Home.","गृहमा चारवटासम्म विजेट राख्न मिल्छ।"),
+                  "widget_unavailable":("No supported widget available","समर्थित विजेट उपलब्ध छैन"),
+                  "widgets_group":("Widgets","विजेट"),
+                  "tools_group":("Tools","उपकरण"),
+                  "camera_shortcut":("Camera","क्यामेरा")
+              }.items():
+                  assert 'name="'+key+'"' not in s
+                  s=once(s,"</resources>",'    <string name="'+key+'">'+vals[i]+'</string>\n</resources>')
+              ET.fromstring(s)
+              p.write_text(s)
+          p=Path("app/build.gradle.kts")
+          s=p.read_text()
+          s=once(s,"versionCode = 15","versionCode = 16")
+          s=once(s,'versionName = "0.12.3-alpha"','versionName = "0.12.4-alpha"')
+          s=once(s,'applicationIdSuffix = ".panel"','applicationIdSuffix = ".widgets"')
+          p.write_text(s)
+          print("Native widget host, consent flow, size options, clean Home, and camera shortcut applied.")
+          WIDGETCODE
+          python3 scripts/check-resources.py
+          git add -N app/src/main/kotlin/org/aalupaat/home/DesktopWidgets.kt
+          git diff --binary > evidence/WIDGET_SOURCE.patch
+          printf '%s\n' 'Widget candidate; Android consent, separate package, no physical widget testing yet.' > evidence/DESKTOP_SCOPE.txt
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -1213,22 +1435,22 @@ jobs:
           mkdir -p delivery
           "$tools/apksigner" verify --verbose --print-certs "$apk" | tee delivery/SIGNATURE.txt
           "$tools/aapt" dump badging "$apk" > delivery/APK_INFO.txt
-          grep -F "package: name='org.aalupaat.home.panel'" delivery/APK_INFO.txt
-          cp "$apk" delivery/AALUPAAT-Panel-0.12.3.apk
-          (cd delivery && sha256sum AALUPAAT-Panel-0.12.3.apk > SHA256SUMS.txt)
+          grep -F "package: name='org.aalupaat.home.widgets'" delivery/APK_INFO.txt
+          cp "$apk" delivery/AALUPAAT-Widgets-0.12.4.apk
+          (cd delivery && sha256sum AALUPAAT-Widgets-0.12.4.apk > SHA256SUMS.txt)
           cat delivery/SHA256SUMS.txt
           "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > delivery/MANIFEST.txt
           grep -F 'android.intent.category.HOME' delivery/MANIFEST.txt
           cp evidence/BASE_COMMIT.txt evidence/DESKTOP_SCOPE.txt delivery/
       - uses: actions/upload-artifact@v4
         with:
-          name: AALUPAAT-Panel-APK
+          name: AALUPAAT-Widgets-APK
           path: delivery/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: AALUPAAT-Panel-Build-Evidence
+          name: AALUPAAT-Widgets-Build-Evidence
           path: |
             evidence/
             core/build/reports/
