@@ -1,4 +1,4 @@
-name: AALUPAAT Linux Desktop build
+name: AALUPAAT Clean Desktop build
 on:
   workflow_dispatch:
   push:
@@ -799,7 +799,65 @@ jobs:
           LINUXCODE
           python3 scripts/check-resources.py
           git diff --binary > evidence/LINUX_SOURCE.patch
-          printf '%s\n' 'Package: org.aalupaat.home.linux; HOME registration retained; physical and emulator testing not executed.' > evidence/DESKTOP_SCOPE.txt
+          printf '%s\n' 'Package: org.aalupaat.home.clean; HOME registration retained; physical and emulator testing not executed.' > evidence/DESKTOP_SCOPE.txt
+      - name: Apply clean desktop layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'CLEANCODE'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          def once(s,a,b):
+              assert s.count(a)==1, repr(a[:100])
+              return s.replace(a,b,1)
+          root=Path("app/src/main")
+          p=root/"kotlin/org/aalupaat/home/MainActivity.kt"
+          s=p.read_text()
+          s=once(s,'    private var workspace by mutableIntStateOf(0)','    private var layoutMode by mutableIntStateOf(0)\n    private var workspace by mutableIntStateOf(0)')
+          s=once(s,'desktopAccent = prefs.getInt("desktop_accent", 0).coerceIn(0, 5)','desktopAccent = prefs.getInt("desktop_accent", 0).coerceIn(0, 5)\n            layoutMode = prefs.getInt("layout_mode", 0).coerceIn(0, 2)')
+          s=s.replace('prefs.getBoolean("show_clock", true)','prefs.getBoolean("show_clock", false)').replace('prefs.getBoolean("show_labels", true)','prefs.getBoolean("show_labels", false)')
+          s=s.replace('if (tab == 0 && query.isBlank() && showClock) item { DesktopClock() }\n                                else item { Text(stringResource(if (tab == 0) R.string.home else R.string.apps), style = MaterialTheme.typography.headlineSmall) }','if (tab == 0 && query.isBlank() && showClock) item { DesktopClock() }\n                                else if (tab != 0) item { Text(stringResource(R.string.apps), style = MaterialTheme.typography.headlineSmall) }')
+          a=s.index('                                    item {\n                                        Column(Modifier.fillMaxWidth()) {\n                                            Text(stringResource(R.string.workspace)')
+          b=s.index('                                    }',s.index('Text(stringResource(R.string.workspace_hint)',a))+len('                                    }')
+          # Remove entire workspace item including its outer closing brace.
+          b=s.index('}',b)+1
+          s=s[:a]+s[b:]
+          s=once(s,'(listOf(108f, 88f, 68f)[gridMode] * fontScale.coerceAtLeast(1f))','((if (layoutMode == 1) 76f else listOf(108f, 88f, 68f)[gridMode]) * fontScale.coerceAtLeast(1f))')
+          s=once(s,'                                    DesktopChoice(R.string.accent, desktopAccent,','''                                    DesktopChoice(R.string.layout_mode, layoutMode, listOf(R.string.desktop_mode, R.string.mobile_mode, R.string.minimal_mode)) { choice ->
+                                                  prefs.edit().putInt("layout_mode", choice).apply()
+                                                  layoutMode = choice
+                                              }
+                                              DesktopChoice(R.string.accent, desktopAccent,''')
+          s=once(s,'if (showLabels) 92.dp else 64.dp','if (showLabels && layoutMode != 2) 92.dp else 64.dp')
+          s=once(s,'if (showLabels) Modifier else Modifier.semantics','if (showLabels && layoutMode != 2) Modifier else Modifier.semantics')
+          s=once(s,'            if (showLabels) {','            if (showLabels && layoutMode != 2) {')
+          s=s.replace('if (showStatus) Row(','if (showStatus && tab != 0) Row(')
+          s=s.replace('showClock = true; workspace = 0; monoClock = true','showClock = false; workspace = 0; monoClock = true; layoutMode = 0')
+          p.write_text(s)
+          for i,folder in enumerate(["values","values-ne"]):
+              p=root/"res"/folder/"strings.xml"
+              s=p.read_text()
+              for key,vals in {"layout_mode":("Interface layout","इन्टरफेस ढाँचा"),"desktop_mode":("Desktop","डेस्कटप"),"mobile_mode":("Mobile","मोबाइल"),"minimal_mode":("Minimal","न्यूनतम")}.items():
+                  assert 'name="'+key+'"' not in s
+                  s=once(s,"</resources>",'    <string name="'+key+'">'+vals[i]+'</string>\n</resources>')
+              ET.fromstring(s)
+              p.write_text(s)
+          p=Path("app/build.gradle.kts")
+          s=p.read_text()
+          s=once(s,"versionCode = 11","versionCode = 12")
+          s=once(s,'versionName = "0.11.0-alpha"','versionName = "0.12.0-alpha"')
+          s=once(s,'applicationIdSuffix = ".linux"','applicationIdSuffix = ".clean"')
+          p.write_text(s)
+          p=Path("app/src/androidTest/kotlin/org/aalupaat/home/HomeSmokeTest.kt")
+          s=p.read_text()
+          a=s.index("    @Test fun switchesWorkspace()")
+          b=s.index("    @Test fun opensAppsAndSettings()",a)
+          s=s[:a]+s[b:]
+          p.write_text(s)
+          print("Clean layout source update applied; no new permissions.")
+          CLEANCODE
+          python3 scripts/check-resources.py
+          git diff --binary > evidence/CLEAN_SOURCE.patch
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -825,22 +883,22 @@ jobs:
           mkdir -p delivery
           "$tools/apksigner" verify --verbose --print-certs "$apk" | tee delivery/SIGNATURE.txt
           "$tools/aapt" dump badging "$apk" > delivery/APK_INFO.txt
-          grep -F "package: name='org.aalupaat.home.linux'" delivery/APK_INFO.txt
-          cp "$apk" delivery/AALUPAAT-Linux-0.11.apk
-          (cd delivery && sha256sum AALUPAAT-Linux-0.11.apk > SHA256SUMS.txt)
+          grep -F "package: name='org.aalupaat.home.clean'" delivery/APK_INFO.txt
+          cp "$apk" delivery/AALUPAAT-Clean-0.12.apk
+          (cd delivery && sha256sum AALUPAAT-Clean-0.12.apk > SHA256SUMS.txt)
           cat delivery/SHA256SUMS.txt
           "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > delivery/MANIFEST.txt
           grep -F 'android.intent.category.HOME' delivery/MANIFEST.txt
           cp evidence/BASE_COMMIT.txt evidence/DESKTOP_SCOPE.txt delivery/
       - uses: actions/upload-artifact@v4
         with:
-          name: AALUPAAT-Linux-APK
+          name: AALUPAAT-Clean-APK
           path: delivery/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: AALUPAAT-Linux-Build-Evidence
+          name: AALUPAAT-Clean-Build-Evidence
           path: |
             evidence/
             core/build/reports/
