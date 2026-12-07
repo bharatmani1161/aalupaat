@@ -1,4 +1,4 @@
-name: AALUPAAT Shell candidate build
+name: AALUPAAT Panel candidate build
 on:
   workflow_dispatch:
   push:
@@ -1039,6 +1039,155 @@ jobs:
           python3 scripts/check-resources.py
           git diff --binary > evidence/SHELL_SOURCE.patch
           printf '%s\n' 'Shell candidate: org.aalupaat.home.shell; no device testing; real widget and notification hosting pending.' > evidence/DESKTOP_SCOPE.txt
+      - name: Apply opt-in notification center
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PANELCODE'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          root=Path("app/src/main")
+          kt=root/"kotlin/org/aalupaat/home"
+          p=kt/"MainActivity.kt"
+          s=p.read_text()
+          def once(s,a,b):
+              assert s.count(a)==1, repr(a[:120])
+              return s.replace(a,b,1)
+          # Opt-in notification access: keep only live notifications in memory. Never
+          # request access automatically; the user opens Android's consent screen.
+          s=once(s,'            var controlsOpen by rememberSaveable { mutableStateOf(false) }','''            var notificationsOpen by rememberSaveable { mutableStateOf(false) }
+                      if (notificationsOpen) DesktopNotifications(onClose = { notificationsOpen = false }, onAccess = { openSetting(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) })
+                      var controlsOpen by rememberSaveable { mutableStateOf(false) }''')
+          s=once(s,'                            TextButton(onClick = { controlsOpen = true }) { Text(stringResource(R.string.desktop_controls)) }','''                            TextButton(onClick = { notificationsOpen = true }) { Text(stringResource(R.string.notifications_short)) }
+                                      TextButton(onClick = { controlsOpen = true }) { Text(stringResource(R.string.desktop_controls)) }''')
+          s=once(s,'                                    Text(stringResource(R.string.appearance_group), style = MaterialTheme.typography.titleLarge)','''                                    TextButton(onClick = { notificationsOpen = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.notifications_short)) }
+                                              Text(stringResource(R.string.appearance_group), style = MaterialTheme.typography.titleLarge)''')
+          (kt/"DesktopNotifications.kt").write_text("""package org.aalupaat.home
+          
+          import android.app.Notification
+          import android.app.PendingIntent
+          import android.service.notification.NotificationListenerService
+          import android.service.notification.StatusBarNotification
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.res.stringResource
+          import androidx.compose.ui.unit.dp
+          import kotlinx.coroutines.flow.MutableStateFlow
+          import kotlinx.coroutines.flow.asStateFlow
+          
+          internal data class DesktopNotice(val key: String, val app: String, val title: String, val action: PendingIntent?, val clearable: Boolean)
+          
+          class DesktopNotificationService : NotificationListenerService() {
+              companion object {
+                  private val mutable = MutableStateFlow<List<DesktopNotice>>(emptyList())
+                  internal val notices = mutable.asStateFlow()
+                  private val linked = MutableStateFlow(false)
+                  internal val connected = linked.asStateFlow()
+                  private var service: DesktopNotificationService? = null
+                  internal fun dismiss(key: String) {
+                      try { service?.cancelNotification(key) } catch (_: Exception) {}
+                  }
+              }
+              override fun onListenerConnected() {
+                  super.onListenerConnected()
+                  service = this
+                  linked.value = true
+                  refresh()
+              }
+              override fun onListenerDisconnected() {
+                  service = null
+                  linked.value = false
+                  mutable.value = emptyList()
+                  super.onListenerDisconnected()
+              }
+              override fun onDestroy() {
+                  if (service === this) {
+                      service = null
+                      linked.value = false
+                      mutable.value = emptyList()
+                  }
+                  super.onDestroy()
+              }
+              override fun onNotificationPosted(sbn: StatusBarNotification?) = refresh()
+              override fun onNotificationRemoved(sbn: StatusBarNotification?) = refresh()
+              private fun refresh() {
+                  if (service !== this) return
+                  mutable.value = try {
+                      activeNotifications.orEmpty().sortedByDescending { it.postTime }.take(50).map {
+                          val name = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(it.packageName, 0)).toString() } catch (_: Exception) { it.packageName }
+                          // Never expose notification body, one-time codes or private titles.
+                          DesktopNotice(it.key, name, "", it.notification.contentIntent, it.isClearable)
+                      }
+                  } catch (_: Exception) { emptyList() }
+              }
+          }
+          
+          @Composable internal fun DesktopNotifications(onClose: () -> Unit, onAccess: () -> Unit) {
+              val notices by DesktopNotificationService.notices.collectAsState()
+              val connected by DesktopNotificationService.connected.collectAsState()
+              AlertDialog(
+                  onDismissRequest = onClose,
+                  title = { Text(stringResource(R.string.notifications_short)) },
+                  text = {
+                      Column {
+                          if (!connected) Text(stringResource(R.string.notification_access_hint))
+                          else if (notices.isEmpty()) Text(stringResource(R.string.notification_empty))
+                          else LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                              items(notices, key = { it.key }) { notice ->
+                                  Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                                      Text(notice.app, modifier = Modifier.weight(1f))
+                                      if (notice.action != null) TextButton(onClick = { try { notice.action.send(); onClose() } catch (_: Exception) {} }) { Text(stringResource(R.string.notification_open)) }
+                                      if (notice.clearable) TextButton(onClick = { DesktopNotificationService.dismiss(notice.key) }) { Text(stringResource(R.string.dismiss)) }
+                                  }
+                                  HorizontalDivider()
+                              }
+                          }
+                      }
+                  },
+                  confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.dismiss)) } },
+                  dismissButton = { TextButton(onClick = onAccess) { Text(stringResource(R.string.notification_access)) } }
+              )
+          }
+          """)
+          p.write_text(s)
+          p=root/"AndroidManifest.xml"
+          s=p.read_text()
+          s=once(s,"</application>",'''    <service android:name=".DesktopNotificationService" android:label="@string/notifications_short" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="true">
+                  <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+              </service>
+          </application>''')
+          ET.fromstring(s)
+          p.write_text(s)
+          for i,folder in enumerate(["values","values-ne"]):
+              p=root/"res"/folder/"strings.xml"
+              s=p.read_text()
+              for key,vals in {
+                  "notifications_short":("Notices","सूचना"),
+                  "notification_access_hint":("Optional: allow notification access in Android settings. Only app names are displayed here.","वैकल्पिक: एन्ड्रोइड सेटिङमा सूचना पहुँच दिनुहोस्। यहाँ एपको नाम मात्र देखिन्छ।"),
+                  "notification_empty":("No active notifications","कुनै सक्रिय सूचना छैन"),
+                  "notification_open":("Open","खोल्नुहोस्"),
+                  "notification_access":("Manage access","पहुँच व्यवस्थापन")
+              }.items():
+                  assert 'name="'+key+'"' not in s
+                  s=once(s,"</resources>",'    <string name="'+key+'">'+vals[i]+'</string>\n</resources>')
+              ET.fromstring(s)
+              p.write_text(s)
+          p=Path("app/build.gradle.kts")
+          s=p.read_text()
+          s=once(s,"versionCode = 14","versionCode = 15")
+          s=once(s,'versionName = "0.12.2-alpha"','versionName = "0.12.3-alpha"')
+          s=once(s,'applicationIdSuffix = ".shell"','applicationIdSuffix = ".panel"')
+          p.write_text(s)
+          print("Optional notification listener with app names only, open and dismiss actions; no notification persistence.")
+          PANELCODE
+          python3 scripts/check-resources.py
+          git add -N app/src/main/kotlin/org/aalupaat/home/DesktopNotifications.kt
+          git diff --binary > evidence/PANEL_SOURCE.patch
+          printf '%s\n' 'Panel candidate; optional notification access, app names only, no persistence; physical tests pending.' > evidence/DESKTOP_SCOPE.txt
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -1064,22 +1213,22 @@ jobs:
           mkdir -p delivery
           "$tools/apksigner" verify --verbose --print-certs "$apk" | tee delivery/SIGNATURE.txt
           "$tools/aapt" dump badging "$apk" > delivery/APK_INFO.txt
-          grep -F "package: name='org.aalupaat.home.shell'" delivery/APK_INFO.txt
-          cp "$apk" delivery/AALUPAAT-Shell-0.12.2.apk
-          (cd delivery && sha256sum AALUPAAT-Shell-0.12.2.apk > SHA256SUMS.txt)
+          grep -F "package: name='org.aalupaat.home.panel'" delivery/APK_INFO.txt
+          cp "$apk" delivery/AALUPAAT-Panel-0.12.3.apk
+          (cd delivery && sha256sum AALUPAAT-Panel-0.12.3.apk > SHA256SUMS.txt)
           cat delivery/SHA256SUMS.txt
           "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > delivery/MANIFEST.txt
           grep -F 'android.intent.category.HOME' delivery/MANIFEST.txt
           cp evidence/BASE_COMMIT.txt evidence/DESKTOP_SCOPE.txt delivery/
       - uses: actions/upload-artifact@v4
         with:
-          name: AALUPAAT-Shell-APK
+          name: AALUPAAT-Panel-APK
           path: delivery/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: AALUPAAT-Shell-Build-Evidence
+          name: AALUPAAT-Panel-Build-Evidence
           path: |
             evidence/
             core/build/reports/
