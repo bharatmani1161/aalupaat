@@ -1,4 +1,4 @@
-name: AALUPAAT Widgets candidate build
+name: AALUPAAT Quick Controls build
 on:
   workflow_dispatch:
   push:
@@ -1410,6 +1410,245 @@ jobs:
           git add -N app/src/main/kotlin/org/aalupaat/home/DesktopWidgets.kt
           git diff --binary > evidence/WIDGET_SOURCE.patch
           printf '%s\n' 'Widget candidate; Android consent, separate package, no physical widget testing yet.' > evidence/DESKTOP_SCOPE.txt
+      - name: Apply opt-in Quick Controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'QUICKCODE'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          root=Path("app/src/main")
+          kt=root/"kotlin/org/aalupaat/home"
+          p=kt/"MainActivity.kt"
+          s=p.read_text()
+          def once(s,a,b):
+              assert s.count(a)==1, repr(a[:150])
+              return s.replace(a,b,1)
+          s=once(s,'    private var layoutMode by mutableIntStateOf(0)','    private var quickEnabled by mutableStateOf(true)\n    private var layoutMode by mutableIntStateOf(0)')
+          s=once(s,'layoutMode = prefs.getInt("layout_mode", 0).coerceIn(0, 2)','layoutMode = prefs.getInt("layout_mode", 0).coerceIn(0, 2)\n            quickEnabled = prefs.getBoolean("quick_enabled", true)')
+          s=once(s,'            var notificationsOpen by rememberSaveable { mutableStateOf(false) }','''            var quickOpen by rememberSaveable { mutableStateOf(false) }
+                      val quickScope = rememberCoroutineScope()
+                      if (quickOpen) QuickControlsPanel(
+                          activity = this@MainActivity,
+                          close = { quickOpen = false },
+                          systemAction = { action ->
+                              quickOpen = false
+                              quickScope.launch { delay(350); QuickSystemActions.perform(this@MainActivity, action) }
+                          },
+                          openSettings = { action -> quickOpen = false; openSetting(action, Settings.ACTION_SETTINGS) }
+                      )
+                      var notificationsOpen by rememberSaveable { mutableStateOf(false) }''')
+          s=once(s,'            Scaffold(bottomBar = {','''            Scaffold(floatingActionButton = {
+                          if (tab == 0) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                              SmallFloatingActionButton(
+                                  onClick = { QuickSystemActions.perform(this@MainActivity, android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN) },
+                                  containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                  contentColor = MaterialTheme.colorScheme.onSurface
+                              ) { Icon(androidx.compose.ui.res.painterResource(R.drawable.quick_lock), stringResource(R.string.quick_lock)) }
+                              if (quickEnabled) FloatingActionButton(
+                                  onClick = { quickOpen = true },
+                                  containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                  contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                              ) { Icon(androidx.compose.ui.res.painterResource(R.drawable.quick_sliders), stringResource(R.string.quick_panel)) }
+                          }
+                      }, bottomBar = {''')
+          s=once(s,'                                    Text(stringResource(R.string.widgets_group), style = MaterialTheme.typography.titleMedium)','''                                    Text(stringResource(R.string.quick_panel), style = MaterialTheme.typography.titleMedium)
+                                              LocalSwitch(R.string.quick_float, quickEnabled) { enabled ->
+                                                  prefs.edit().putBoolean("quick_enabled", enabled).apply(); quickEnabled = enabled
+                                              }
+                                              TextButton(onClick = { openSetting(Settings.ACTION_ACCESSIBILITY_SETTINGS) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.quick_permission)) }
+                                              Text(stringResource(R.string.widgets_group), style = MaterialTheme.typography.titleMedium)''')
+          s=once(s,'desktopWidgets.clear()\n                        prefs.edit().clear().apply()','desktopWidgets.clear()\n                        quickEnabled = true\n                        prefs.edit().clear().apply()')
+          p.write_text(s)
+          (kt/"QuickControls.kt").write_text("""package org.aalupaat.home
+          
+          import android.accessibilityservice.AccessibilityService
+          import android.app.Activity
+          import android.content.Context
+          import android.content.Intent
+          import android.media.AudioManager
+          import android.provider.Settings
+          import android.view.accessibility.AccessibilityEvent
+          import android.widget.Toast
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.verticalScroll
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.res.stringResource
+          import androidx.compose.ui.unit.dp
+          
+          // This optional service performs only explicitly requested global actions.
+          // No event contents, screenshots, window tree, gestures, or input are collected.
+          class QuickActionService : AccessibilityService() {
+              companion object {
+                  @Volatile private var active: QuickActionService? = null
+                  internal fun available(): Boolean = active != null
+                  internal fun perform(action: Int): Boolean {
+                      if (action !in setOf(GLOBAL_ACTION_LOCK_SCREEN, GLOBAL_ACTION_TAKE_SCREENSHOT, GLOBAL_ACTION_NOTIFICATIONS, GLOBAL_ACTION_QUICK_SETTINGS)) return false
+                      return try { active?.performGlobalAction(action) == true } catch (_: Exception) { false }
+                  }
+              }
+              override fun onServiceConnected() {
+                  super.onServiceConnected()
+                  active = this
+              }
+              override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+              override fun onInterrupt() = Unit
+              override fun onUnbind(intent: Intent?): Boolean {
+                  if (active === this) active = null
+                  return super.onUnbind(intent)
+              }
+              override fun onDestroy() {
+                  if (active === this) active = null
+                  super.onDestroy()
+              }
+          }
+          
+          internal object QuickSystemActions {
+              fun perform(activity: Activity, action: Int) {
+                  if (!QuickActionService.available()) {
+                      Toast.makeText(activity, R.string.quick_permission_hint, Toast.LENGTH_LONG).show()
+                      try { activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) {
+                          Toast.makeText(activity, R.string.quick_unavailable, Toast.LENGTH_SHORT).show()
+                      }
+                      return
+                  }
+                  if (!QuickActionService.perform(action)) Toast.makeText(activity, R.string.quick_unavailable, Toast.LENGTH_SHORT).show()
+              }
+          }
+          
+          @Composable internal fun QuickControlsPanel(
+              activity: Activity,
+              close: () -> Unit,
+              systemAction: (Int) -> Unit,
+              openSettings: (String) -> Unit
+          ) {
+              val audio = remember(activity) { activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+              val stream = AudioManager.STREAM_MUSIC
+              var volume by remember { mutableIntStateOf(audio.getStreamVolume(stream)) }
+              val max = remember { audio.getStreamMaxVolume(stream).coerceAtLeast(1) }
+              var brightness by remember { mutableFloatStateOf(activity.window.attributes.screenBrightness.coerceIn(-1f, 1f)) }
+              fun adjust(direction: Int) {
+                  try {
+                      audio.adjustStreamVolume(stream, direction, AudioManager.FLAG_SHOW_UI)
+                      volume = audio.getStreamVolume(stream)
+                  } catch (_: Exception) { Toast.makeText(activity, R.string.quick_unavailable, Toast.LENGTH_SHORT).show() }
+              }
+              fun setBrightness(value: Float) {
+                  brightness = value
+                  activity.window.attributes = activity.window.attributes.apply { screenBrightness = value }
+              }
+              AlertDialog(onDismissRequest = close,
+                  title = { Text(stringResource(R.string.quick_panel)) },
+                  text = {
+                      Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                          Text(stringResource(R.string.quick_media_volume), style = MaterialTheme.typography.labelLarge)
+                          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                              OutlinedButton(onClick = { adjust(AudioManager.ADJUST_LOWER) }, modifier = Modifier.weight(1f)) { Text("−") }
+                              Text("\$volume / \$max", style = MaterialTheme.typography.labelMedium)
+                              OutlinedButton(onClick = { adjust(AudioManager.ADJUST_RAISE) }, modifier = Modifier.weight(1f)) { Text("+") }
+                          }
+                          TextButton(onClick = { adjust(AudioManager.ADJUST_TOGGLE_MUTE) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.quick_mute)) }
+                          HorizontalDivider()
+                          Text(stringResource(R.string.quick_brightness), style = MaterialTheme.typography.labelLarge)
+                          Slider(value = if (brightness < 0f) 0.5f else brightness, onValueChange = { setBrightness(it) }, valueRange = 0.05f..1f)
+                          TextButton(onClick = { setBrightness(-1f) }) { Text(stringResource(R.string.quick_auto_brightness)) }
+                          HorizontalDivider()
+                          listOf(
+                              R.string.quick_lock to AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN,
+                              R.string.quick_screenshot to AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT,
+                              R.string.quick_notifications to AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS,
+                              R.string.quick_system_panel to AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS
+                          ).forEach { (label, action) ->
+                              OutlinedButton(onClick = { systemAction(action) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(label)) }
+                          }
+                          Text(stringResource(R.string.quick_permission_hint), style = MaterialTheme.typography.bodySmall)
+                          HorizontalDivider()
+                          listOf(
+                              R.string.quick_magnifier to Settings.ACTION_ACCESSIBILITY_SETTINGS,
+                              R.string.internet_controls to Settings.ACTION_WIRELESS_SETTINGS,
+                              R.string.bluetooth_settings to Settings.ACTION_BLUETOOTH_SETTINGS,
+                              R.string.sound_settings to Settings.ACTION_SOUND_SETTINGS,
+                              R.string.display_settings to Settings.ACTION_DISPLAY_SETTINGS
+                          ).forEach { (label, action) ->
+                              TextButton(onClick = { openSettings(action) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(label)) }
+                          }
+                      }
+                  },
+                  confirmButton = { TextButton(onClick = close) { Text(stringResource(R.string.dismiss)) } },
+                  dismissButton = { TextButton(onClick = { openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) }) { Text(stringResource(R.string.quick_permission)) } }
+              )
+          }
+          """.replace("\\$","$"))
+          # Only platform consent grants the service; do not retrieve the screen or subscribe to events.
+          xml=root/"res"/"xml"
+          xml.mkdir(parents=True,exist_ok=True)
+          (xml/"quick_action_service.xml").write_text("""<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:description="@string/quick_service_description"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:canRetrieveWindowContent="false"
+              android:notificationTimeout="0" />""")
+          drawable=root/"res"/"drawable"
+          (drawable/"quick_lock.xml").write_text("""<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+          <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" android:pathData="M7,10 V7 A5,5 0,0 1,17 7 V10 M5,10 H19 V21 H5 Z M12,14 V17"/>
+          </vector>""")
+          (drawable/"quick_sliders.xml").write_text("""<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+          <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M4,6 H20 M4,12 H20 M4,18 H20 M8,3 V9 M16,9 V15 M10,15 V21"/>
+          </vector>""")
+          p=root/"AndroidManifest.xml"
+          s=p.read_text()
+          s=once(s,"</application>",'''    <service android:name=".QuickActionService" android:label="@string/quick_service_name"
+                  android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
+                  <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+                  <meta-data android:name="android.accessibilityservice" android:resource="@xml/quick_action_service"/>
+              </service>
+          </application>''')
+          if 'android.permission.MODIFY_AUDIO_SETTINGS' not in s:
+              assert s.count("<application")==1
+              s=s.replace("<application",'<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>\n    <application',1)
+          ET.fromstring(s)
+          p.write_text(s)
+          for i,folder in enumerate(["values","values-ne"]):
+              p=root/"res"/folder/"strings.xml"
+              s=p.read_text()
+              strings={
+                "quick_panel":("Quick controls","द्रुत नियन्त्रण"),
+                "quick_lock":("Lock screen","स्क्रिन लक"),
+                "quick_screenshot":("Screenshot","स्क्रिनसट"),
+                "quick_notifications":("System notifications","सिस्टम सूचना"),
+                "quick_system_panel":("System quick settings","सिस्टम द्रुत सेटिङ"),
+                "quick_magnifier":("Magnification settings","ठूलो देखाउने सेटिङ"),
+                "quick_media_volume":("Media volume","मिडिया आवाज"),
+                "quick_mute":("Mute / unmute media","मिडिया आवाज बन्द वा खोल्नुहोस्"),
+                "quick_brightness":("Launcher brightness","लन्चर उज्यालो"),
+                "quick_auto_brightness":("Use system brightness","सिस्टम उज्यालो प्रयोग गर्नुहोस्"),
+                "quick_float":("Show floating controls","फ्लोटिङ नियन्त्रण देखाउनुहोस्"),
+                "quick_permission":("Accessibility access","पहुँच सुविधा अनुमति"),
+                "quick_permission_hint":("For lock, screenshot and system panels, enable AALUPAAT Quick Actions in Android Accessibility. No screen content is read.","लक, स्क्रिनसट र सिस्टम प्यानलका लागि एन्ड्रोइड पहुँच सुविधामा आलुपात द्रुत कार्य खोल्नुहोस्। स्क्रिन पढिँदैन।"),
+                "quick_unavailable":("This action is unavailable on your device.","यो कार्य तपाईंको उपकरणमा उपलब्ध छैन।"),
+                "quick_service_name":("AALUPAAT Quick Actions","आलुपात द्रुत कार्य"),
+                "quick_service_description":("Performs lock, screenshot and system panel actions only when you tap a launcher button. Does not read screen content or store screenshots.","लन्चर बटन थिच्दा मात्र लक, स्क्रिनसट र सिस्टम प्यानल कार्य गर्छ। स्क्रिन सामग्री पढ्दैन वा स्क्रिनसट राख्दैन।")
+              }
+              for key,vals in strings.items():
+                  assert 'name="'+key+'"' not in s
+                  s=once(s,"</resources>",'    <string name="'+key+'">'+vals[i]+'</string>\n</resources>')
+              ET.fromstring(s)
+              p.write_text(s)
+          p=Path("app/build.gradle.kts")
+          s=p.read_text()
+          s=once(s,"versionCode = 16","versionCode = 17")
+          s=once(s,'versionName = "0.12.4-alpha"','versionName = "0.12.5-alpha"')
+          s=once(s,'applicationIdSuffix = ".widgets"','applicationIdSuffix = ".controls"')
+          p.write_text(s)
+          print("Quick controls and user-triggered accessibility service applied.")
+          QUICKCODE
+          python3 scripts/check-resources.py
+          git add -N app/src/main/kotlin/org/aalupaat/home/QuickControls.kt app/src/main/res/xml/quick_action_service.xml app/src/main/res/drawable/quick_lock.xml app/src/main/res/drawable/quick_sliders.xml
+          git diff --binary > evidence/QUICK_SOURCE.patch
+          printf '%s\n' 'Quick Controls candidate; opt-in accessibility actions; no screen retrieval; physical testing pending.' > evidence/DESKTOP_SCOPE.txt
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -1435,22 +1674,22 @@ jobs:
           mkdir -p delivery
           "$tools/apksigner" verify --verbose --print-certs "$apk" | tee delivery/SIGNATURE.txt
           "$tools/aapt" dump badging "$apk" > delivery/APK_INFO.txt
-          grep -F "package: name='org.aalupaat.home.widgets'" delivery/APK_INFO.txt
-          cp "$apk" delivery/AALUPAAT-Widgets-0.12.4.apk
-          (cd delivery && sha256sum AALUPAAT-Widgets-0.12.4.apk > SHA256SUMS.txt)
+          grep -F "package: name='org.aalupaat.home.controls'" delivery/APK_INFO.txt
+          cp "$apk" delivery/AALUPAAT-Controls-0.12.5.apk
+          (cd delivery && sha256sum AALUPAAT-Controls-0.12.5.apk > SHA256SUMS.txt)
           cat delivery/SHA256SUMS.txt
           "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > delivery/MANIFEST.txt
           grep -F 'android.intent.category.HOME' delivery/MANIFEST.txt
           cp evidence/BASE_COMMIT.txt evidence/DESKTOP_SCOPE.txt delivery/
       - uses: actions/upload-artifact@v4
         with:
-          name: AALUPAAT-Widgets-APK
+          name: AALUPAAT-Controls-APK
           path: delivery/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: AALUPAAT-Widgets-Build-Evidence
+          name: AALUPAAT-Controls-Build-Evidence
           path: |
             evidence/
             core/build/reports/
