@@ -1,4 +1,4 @@
-name: AALUPAAT Desktop launcher build
+name: AALUPAAT Linux Desktop build
 on:
   workflow_dispatch:
   push:
@@ -657,6 +657,149 @@ jobs:
           python3 scripts/check-resources.py
           git diff --binary > evidence/DESKTOP_SOURCE.patch
           printf '%s\n' 'Desktop package: org.aalupaat.home.desktop; HOME registration retained; no phone or emulator tests executed.' > evidence/DESKTOP_SCOPE.txt
+      - name: Apply approved Linux desktop edition
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'LINUXCODE'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          def once(s,a,b):
+              if s.count(a)!=1: raise RuntimeError("Anchor missing/ambiguous: "+repr(a[:110]))
+              return s.replace(a,b,1)
+          root=Path("app/src/main")
+          kt=root/"kotlin/org/aalupaat/home"
+          p=kt/"MainActivity.kt"
+          s=p.read_text()
+          s=once(s,'    private var desktopAccent by mutableIntStateOf(0)', '''    private var workspace by mutableIntStateOf(0)
+              private var monoClock by mutableStateOf(true)
+              private fun workspaceKey(index: Int) = if (index == 0) "pins" else "pins_workspace_" + index
+              private fun switchWorkspace(index: Int) {
+                  try {
+                      val next = index.coerceIn(0, 2)
+                      val nextPins = prefs.getStringSet(workspaceKey(next), emptySet())?.toSet() ?: emptySet()
+                      prefs.edit().putInt("workspace", next).apply()
+                      workspace = next
+                      pins = nextPins
+                  } catch (e: Exception) { error = R.string.error_prefs }
+              }
+              private var desktopAccent by mutableIntStateOf(0)''')
+          s=once(s,'desktopAccent = prefs.getInt("desktop_accent", 0).coerceIn(0, 3)', '''desktopAccent = prefs.getInt("desktop_accent", 0).coerceIn(0, 5)
+                      workspace = prefs.getInt("workspace", 0).coerceIn(0, 2)
+                      monoClock = prefs.getBoolean("mono_clock", true)''')
+          s=once(s,'pins = prefs.getStringSet("pins", emptySet())','pins = prefs.getStringSet(workspaceKey(workspace), emptySet())')
+          s=once(s,'.putStringSet("pins",nextPins)','.putStringSet(workspaceKey(workspace),nextPins)')
+          s=once(s,'                "bottom_dock" -> bottomDock = value','                "mono_clock" -> monoClock = value\n                "bottom_dock" -> bottomDock = value')
+          s=once(s,'desktopAccent = 0; gridMode = 1; bottomDock = true; showLabels = true; showClock = true','desktopAccent = 0; gridMode = 1; bottomDock = true; showLabels = true; showClock = true; workspace = 0; monoClock = true')
+          s=once(s,'listOf(R.string.obsidian, R.string.forest, R.string.ocean, R.string.amber)','listOf(R.string.arch_theme, R.string.cyber_theme, R.string.obsidian, R.string.nord_theme, R.string.ubuntu_theme, R.string.mac_theme)')
+          s=once(s,'                                    LocalSwitch(R.string.show_clock, showClock) { updateOption("show_clock", it) }','''                                    LocalSwitch(R.string.show_clock, showClock) { updateOption("show_clock", it) }
+                                              LocalSwitch(R.string.mono_clock, monoClock) { updateOption("mono_clock", it) }''')
+          s=once(s,'                                if (tab == 0 && query.isBlank()) {','''                                if (tab == 0 && query.isBlank()) {
+                                              item {
+                                                  Column(Modifier.fillMaxWidth()) {
+                                                      Text(stringResource(R.string.workspace), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                                      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                          listOf(R.string.space_personal, R.string.space_work, R.string.space_other).forEachIndexed { i, label ->
+                                                              FilterChip(selected = workspace == i, onClick = { switchWorkspace(i) }, label = { Text(stringResource(label), maxLines = 2) }, modifier = Modifier.weight(1f))
+                                                          }
+                                                      }
+                                                      Text(stringResource(R.string.workspace_hint), style = MaterialTheme.typography.bodySmall)
+                                                  }
+                                              }''')
+          s=once(s,'Text(clock, style = MaterialTheme.typography.displayMedium)','''Text(clock, style = MaterialTheme.typography.displayMedium, fontFamily = if (monoClock) androidx.compose.ui.text.font.FontFamily.Monospace else androidx.compose.ui.text.font.FontFamily.Default)''')
+          s=once(s,'R.string.internet_controls to Settings.ACTION_WIRELESS_SETTINGS,','''R.string.internet_controls to Settings.ACTION_WIRELESS_SETTINGS,
+                                  R.string.bluetooth_settings to Settings.ACTION_BLUETOOTH_SETTINGS,
+                                  R.string.battery_settings to Settings.ACTION_BATTERY_SAVER_SETTINGS,''')
+          s=once(s,'Text(stringResource(R.string.brand), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))','''Text(stringResource(R.string.desktop_brand), style = MaterialTheme.typography.titleMedium, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, modifier = Modifier.weight(1f))''')
+          s=once(s,'                            if (showStatus && health.battery != null) Text(stringResource(R.string.launcher_battery, health.battery!!), style = MaterialTheme.typography.labelMedium)\n                            TextButton(onClick = { controlsOpen = true }) { Text(stringResource(R.string.desktop_controls)) }\n                        }','''                            TextButton(onClick = { controlsOpen = true }) { Text(stringResource(R.string.desktop_controls)) }
+                                  }
+                                  if (showStatus) Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                      Text(health.battery?.let { stringResource(R.string.launcher_battery, it) } ?: stringResource(R.string.unknown), style = MaterialTheme.typography.labelSmall)
+                                      health.free?.let { Text(stringResource(R.string.free_space, android.text.format.Formatter.formatFileSize(this@MainActivity, it)), style = MaterialTheme.typography.labelSmall) }
+                                  }''')
+          # Avoid regenerating every icon on returning to the desktop; manual app refresh still
+          # discovers installed activities, and memory callbacks clear the bounded cache.
+          s=once(s,'job?.cancel(); icons.evictAll(); loading = true','job?.cancel(); loading = true')
+          s=once(s,'TextButton(onClick = { refresh() }) { Text(stringResource(R.string.refresh)) }','TextButton(onClick = { icons.evictAll(); refresh() }) { Text(stringResource(R.string.refresh)) }')
+          p.write_text(s)
+          p=kt/"AaluTheme.kt"
+          s=p.read_text()
+          i=s.index('@Composable\ninternal fun AaluTheme')
+          s=s[:i]+'''@Composable
+          internal fun AaluTheme(dark: Boolean, accent: Int = 0, content: @Composable () -> Unit) {
+              val index = accent.coerceIn(0,5)
+              val lightPrimary = listOf(Color(0xFF245B87), Color(0xFF25653B), Color(0xFF524775), Color(0xFF3B6571), Color(0xFF9A431E), Color(0xFF315F8C))[index]
+              val darkPrimary = listOf(Color(0xFF70BDF5), Color(0xFF7DFFA9), Color(0xFFC1B8F7), Color(0xFF88C0D0), Color(0xFFFF9D75), Color(0xFFBBD7FF))[index]
+              val lightBg = listOf(Color(0xFFF1F6FC), Color(0xFFF0F8F2), Color(0xFFF5F3FA), Color(0xFFF1F5F7), Color(0xFFFFF4EE), Color(0xFFF1F5FB))[index]
+              val darkBg = listOf(Color(0xFF101720), Color(0xFF101813), Color(0xFF111114), Color(0xFF242B36), Color(0xFF251526), Color(0xFF17212C))[index]
+              val lightPanel = listOf(Color(0xFFDEEAF6), Color(0xFFDDEFE2), Color(0xFFE9E5F2), Color(0xFFE0E8ED), Color(0xFFF8E1D4), Color(0xFFE0E9F6))[index]
+              val darkPanel = listOf(Color(0xFF1C2938), Color(0xFF1B2B20), Color(0xFF252529), Color(0xFF353F50), Color(0xFF402638), Color(0xFF2C3948))[index]
+              val colors = if (dark) darkColorScheme(
+                  primary = darkPrimary, onPrimary = Color(0xFF101720),
+                  primaryContainer = darkPanel, onPrimaryContainer = darkPrimary,
+                  secondaryContainer = darkPanel, onSecondaryContainer = Color(0xFFF1F3F5),
+                  surface = darkBg, background = darkBg, surfaceContainer = darkPanel,
+                  surfaceVariant = darkPanel, onSurface = Color(0xFFF1F3F5), onBackground = Color(0xFFF1F3F5),
+                  onSurfaceVariant = Color(0xFFC4CCD2), outline = Color(0xFF929AA0)
+              ) else lightColorScheme(
+                  primary = lightPrimary, onPrimary = Color.White,
+                  primaryContainer = lightPanel, onPrimaryContainer = lightPrimary,
+                  secondaryContainer = lightPanel, onSecondaryContainer = Color(0xFF202923),
+                  surface = lightBg, background = lightBg, surfaceContainer = lightPanel,
+                  surfaceVariant = lightPanel, onSurface = Color(0xFF202923), onBackground = Color(0xFF202923),
+                  onSurfaceVariant = Color(0xFF4B5750), outline = Color(0xFF707C74)
+              )
+              MaterialTheme(colorScheme = colors, content = content)
+          }
+          '''
+          p.write_text(s)
+          strings={
+          'arch_theme':('Arch','आर्च'),
+          'cyber_theme':('Cyber','साइबर'),
+          'nord_theme':('Nord','नोर्ड'),
+          'ubuntu_theme':('Ubuntu','उबुन्टु'),
+          'mac_theme':('Mac inspired','म्याक शैली'),
+          'desktop_brand':('AALUPAAT / desktop','आलुपात / डेस्कटप'),
+          'workspace':('WORKSPACE','कार्यक्षेत्र'),
+          'space_personal':('Personal','व्यक्तिगत'),
+          'space_work':('Work','काम'),
+          'space_other':('Other','अन्य'),
+          'workspace_hint':('Pinned apps are saved separately in each workspace. Hold an app to pin it here.','हरेक कार्यक्षेत्रमा एप छुट्टै सुरक्षित हुन्छन्। एप राख्न केहीबेर थिच्नुहोस्।'),
+          'mono_clock':('Monospace clock','मोनोस्पेस घडी'),
+          'bluetooth_settings':('Bluetooth settings','ब्लुटुथ सेटिङ'),
+          'battery_settings':('Battery settings','ब्याट्री सेटिङ'),
+          'free_space':('%1$s free','%1$s खाली')
+          }
+          for i,folder in enumerate(['values','values-ne']):
+              p=root/'res'/folder/'strings.xml'
+              s=p.read_text()
+              for key,values in strings.items():
+                  assert 'name="'+key+'"' not in s
+                  s=once(s,'</resources>','    <string name="'+key+'">'+values[i]+'</string>\n</resources>')
+              ET.fromstring(s)
+              p.write_text(s)
+          p=Path('app/build.gradle.kts')
+          s=p.read_text()
+          s=once(s,'versionCode = 10','versionCode = 11')
+          s=once(s,'versionName = "0.10.0-alpha"','versionName = "0.11.0-alpha"')
+          s=once(s,'applicationIdSuffix = ".desktop"','applicationIdSuffix = ".linux"')
+          p.write_text(s)
+          p=Path('app/src/androidTest/kotlin/org/aalupaat/home/HomeSmokeTest.kt')
+          s=p.read_text()
+          s=once(s,'    @Test fun opensAppsAndSettings() {','''    @Test fun switchesWorkspace() {
+                  nav(R.string.home).performClick()
+                  control(R.string.space_work).performClick()
+                  control(R.string.space_other).performClick()
+                  control(R.string.space_personal).performClick()
+                  control(R.string.pinned).assertExists()
+              }
+              @Test fun opensAppsAndSettings() {''')
+          p.write_text(s)
+          print("Six palettes, independent workspace pins, optional monospace clock, actual settings shortcuts; no new permissions.")
+          LINUXCODE
+          python3 scripts/check-resources.py
+          git diff --binary > evidence/LINUX_SOURCE.patch
+          printf '%s\n' 'Package: org.aalupaat.home.linux; HOME registration retained; physical and emulator testing not executed.' > evidence/DESKTOP_SCOPE.txt
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -682,19 +825,22 @@ jobs:
           mkdir -p delivery
           "$tools/apksigner" verify --verbose --print-certs "$apk" | tee delivery/SIGNATURE.txt
           "$tools/aapt" dump badging "$apk" > delivery/APK_INFO.txt
-          grep -F "package: name='org.aalupaat.home.desktop'" delivery/APK_INFO.txt
-          cp "$apk" delivery/AALUPAAT-Desktop-0.10.apk
-          (cd delivery && sha256sum AALUPAAT-Desktop-0.10.apk > SHA256SUMS.txt)
+          grep -F "package: name='org.aalupaat.home.linux'" delivery/APK_INFO.txt
+          cp "$apk" delivery/AALUPAAT-Linux-0.11.apk
+          (cd delivery && sha256sum AALUPAAT-Linux-0.11.apk > SHA256SUMS.txt)
+          cat delivery/SHA256SUMS.txt
+          "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > delivery/MANIFEST.txt
+          grep -F 'android.intent.category.HOME' delivery/MANIFEST.txt
           cp evidence/BASE_COMMIT.txt evidence/DESKTOP_SCOPE.txt delivery/
       - uses: actions/upload-artifact@v4
         with:
-          name: AALUPAAT-Desktop-APK
+          name: AALUPAAT-Linux-APK
           path: delivery/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: AALUPAAT-Desktop-Build-Evidence
+          name: AALUPAAT-Linux-Build-Evidence
           path: |
             evidence/
             core/build/reports/
