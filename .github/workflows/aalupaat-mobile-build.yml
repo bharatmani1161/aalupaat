@@ -1,4 +1,4 @@
-name: AALUPAAT Clean Desktop build
+name: AALUPAAT Studio candidate build
 on:
   workflow_dispatch:
   push:
@@ -858,6 +858,110 @@ jobs:
           CLEANCODE
           python3 scripts/check-resources.py
           git diff --binary > evidence/CLEAN_SOURCE.patch
+      - name: Apply Studio UI batch
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'STUDIOCODE'
+          from pathlib import Path
+          import re, xml.etree.ElementTree as ET
+          root=Path("app/src/main")
+          p=root/"kotlin/org/aalupaat/home/MainActivity.kt"
+          s=p.read_text()
+          def once(s,a,b):
+              assert s.count(a)==1, repr(a[:120])
+              return s.replace(a,b,1)
+          # Keep the existing, proven app launch and permission logic. Give the Home
+          # screen a restrained, themed surface with no empty-state instructional text.
+          s=s.replace('if(tab==0)R.string.pin_hint else R.string.empty','if(tab==0)R.string.pinned else R.string.empty')
+          # Guard against different whitespace in the earlier source patch.
+          s=re.sub(r'(?m)^([ \t]*)(if\s*\(shown\.isEmpty\(\)\)\s*item\s*\{)',r'\1if (tab != 0) \2',s)
+          # Hide the obsolete workspace selector in the clean desktop; the preference
+          # engine remains compatible with earlier patches.
+          s=once(s,'    private var layoutMode by mutableIntStateOf(0)','    private var iconStyle by mutableIntStateOf(0)\n    private var layoutMode by mutableIntStateOf(0)')
+          s=once(s,'layoutMode = prefs.getInt("layout_mode", 0).coerceIn(0, 2)','layoutMode = prefs.getInt("layout_mode", 0).coerceIn(0, 2)\n            iconStyle = prefs.getInt("icon_style", 0).coerceIn(0, 2)')
+          s=once(s,'                                    DesktopChoice(R.string.layout_mode, layoutMode,','''                                    DesktopChoice(R.string.icon_style, iconStyle, listOf(R.string.icon_original, R.string.icon_mono, R.string.icon_tinted)) { choice ->
+                                                  prefs.edit().putInt("icon_style", choice).apply()
+                                                  iconStyle = choice
+                                              }
+                                              DesktopChoice(R.string.layout_mode, layoutMode,''')
+          # Icon transformation is drawn at render time and does not allocate another bitmap.
+          s=re.sub(r'Image\(icon!!,\s*null,\s*Modifier\.size\(([^)]*\.dp)\)\)',r'Image(icon!!, null, Modifier.size(\1), colorFilter = when(iconStyle) { 1 -> androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) }); 2 -> androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary); else -> null })',s,count=1)
+          assert 'colorFilter = when(iconStyle)' in s, "Icon render anchor not found"
+          # Settings links use Android's own settings activities and require no privileged permissions.
+          anchor='                                    DesktopChoice(R.string.layout_mode, layoutMode,'
+          s=once(s,anchor,'''                                    Text(stringResource(R.string.desktop_controls), style = MaterialTheme.typography.titleMedium)
+                                              listOf(
+                                                  R.string.internet_controls to Settings.ACTION_WIRELESS_SETTINGS,
+                                                  R.string.bluetooth_settings to Settings.ACTION_BLUETOOTH_SETTINGS,
+                                                  R.string.display_settings to Settings.ACTION_DISPLAY_SETTINGS,
+                                                  R.string.sound_settings to Settings.ACTION_SOUND_SETTINGS,
+                                                  R.string.battery_settings to Settings.ACTION_BATTERY_SAVER_SETTINGS,
+                                                  R.string.security_settings to Settings.ACTION_SECURITY_SETTINGS
+                                              ).forEach { (label, action) ->
+                                                  TextButton(onClick = { openSetting(action, Settings.ACTION_SETTINGS) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(label)) }
+                                              }
+                                              Text(stringResource(R.string.desktop_themes), style = MaterialTheme.typography.titleMedium)
+          '''+anchor)
+          # Add a genuine wallpaper artwork drawable using an original vector illustration.
+          # No external asset, network request, or large decoded bitmap is required.
+          drawable=root/"res"/"drawable"
+          drawable.mkdir(parents=True,exist_ok=True)
+          (drawable/"aalupaat_wallpaper.xml").write_text("""<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="360dp" android:height="640dp" android:viewportWidth="360" android:viewportHeight="640">
+          <path android:fillColor="#101720" android:pathData="M0,0 L360,0 L360,640 L0,640 Z"/>
+          <path android:fillColor="#1B2833" android:pathData="M180,155 C275,155 330,220 330,320 C330,420 275,485 180,485 C85,485 30,420 30,320 C30,220 85,155 180,155 Z"/>
+          <path android:fillColor="#121B24" android:pathData="M78,440 C78,414 282,414 282,440 C282,467 78,467 78,440 Z"/>
+          <path android:fillColor="#8F5B31" android:pathData="M107,229 C140,206 203,211 245,244 C286,278 282,338 255,381 C226,424 161,435 117,398 C72,360 69,279 107,229 Z"/>
+          <path android:fillColor="#C18B50" android:pathData="M108,230 C142,208 205,213 245,244 C263,259 270,280 267,301 C256,356 208,390 158,385 C106,380 80,341 83,298 C84,269 93,245 108,230 Z"/>
+          <path android:fillColor="#E3B574" android:pathData="M110,242 C143,218 191,222 221,243 C247,262 250,292 228,311 C190,343 121,322 102,293 C93,276 96,255 110,242 Z"/>
+          <path android:fillColor="#B37B47" android:pathData="M125,268 C125,260 142,258 145,265 C148,273 128,279 125,268 Z M204,294 C205,284 220,284 221,292 C222,300 207,302 204,294 Z M154,353 C155,344 169,343 172,350 C174,358 155,363 154,353 Z M231,342 C232,336 243,336 245,342 C245,350 231,352 231,342 Z"/>
+          <path android:strokeColor="#6F4930" android:strokeWidth="2" android:fillColor="#00000000" android:pathData="M129,267 Q135,263 141,267 M208,292 Q214,288 218,292 M158,351 Q163,347 168,351"/>
+          </vector>""")
+          # Wallpaper selection is explicitly local to the launcher, preserving stock MIUI wallpaper.
+          s=once(s,'    private var iconStyle by mutableIntStateOf(0)','    private var potatoBackdrop by mutableStateOf(true)\n    private var iconStyle by mutableIntStateOf(0)')
+          s=once(s,'iconStyle = prefs.getInt("icon_style", 0).coerceIn(0, 2)','iconStyle = prefs.getInt("icon_style", 0).coerceIn(0, 2)\n            potatoBackdrop = prefs.getBoolean("potato_backdrop", true)')
+          s=once(s,'                                    DesktopChoice(R.string.icon_style, iconStyle,','''                                    LocalSwitch(R.string.potato_backdrop, potatoBackdrop) { enabled ->
+                                                  prefs.edit().putBoolean("potato_backdrop", enabled).apply(); potatoBackdrop = enabled
+                                              }
+                                              DesktopChoice(R.string.icon_style, iconStyle,''')
+          # Insert the artwork behind the content, not as an information card.
+          # Existing Scaffold content stays on top and remains touchable.
+          pattern=r'(Box\(Modifier\.fillMaxSize\(\)\.padding\(padding\),contentAlignment=Alignment\.TopCenter\)\s*\{)'
+          if re.search(pattern,s):
+              s=re.sub(pattern,r'\1\n                if (tab == 0 && potatoBackdrop) Image(painter = androidx.compose.ui.res.painterResource(R.drawable.aalupaat_wallpaper), contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)\n',s,count=1)
+          else:
+              # The previous reviewed patch may use a differently spaced Box.
+              pattern=r'(Box\(Modifier\.fillMaxSize\(\)\.padding\(padding\),\s*contentAlignment\s*=\s*Alignment\.TopCenter\)\s*\{)'
+              assert re.search(pattern,s), "Wallpaper background anchor missing"
+              s=re.sub(pattern,r'\1\n                if (tab == 0 && potatoBackdrop) Image(painter = androidx.compose.ui.res.painterResource(R.drawable.aalupaat_wallpaper), contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)\n',s,count=1)
+          s=s.replace('layoutMode = 0;','layoutMode = 0; iconStyle = 0; potatoBackdrop = true;')
+          p.write_text(s)
+          for i,folder in enumerate(["values","values-ne"]):
+              p=root/"res"/folder/"strings.xml"
+              s=p.read_text()
+              for key,vals in {
+                  "icon_style":("App icon style","एप आइकन शैली"),
+                  "icon_original":("Original","मौलिक"),
+                  "icon_mono":("Monochrome","एकरङ"),
+                  "icon_tinted":("Theme tint","थिम रङ"),
+                  "potato_backdrop":("AALUPAAT artwork","आलुपात चित्र")
+              }.items():
+                  assert 'name="'+key+'"' not in s
+                  s=once(s,"</resources>",'    <string name="'+key+'">'+vals[i]+'</string>\n</resources>')
+              ET.fromstring(s)
+              p.write_text(s)
+          p=Path("app/build.gradle.kts")
+          s=p.read_text()
+          s=once(s,"versionCode = 12","versionCode = 13")
+          s=once(s,'versionName = "0.12.0-alpha"','versionName = "0.12.1-alpha"')
+          s=once(s,'applicationIdSuffix = ".clean"','applicationIdSuffix = ".studio"')
+          p.write_text(s)
+          print("Studio UI batch applied: original lightweight vector artwork, icon rendering and Settings integration.")
+          STUDIOCODE
+          python3 scripts/check-resources.py
+          git add -N app/src/main/res/drawable/aalupaat_wallpaper.xml
+          git diff --binary > evidence/STUDIO_SOURCE.patch
+          printf '%s\n' 'Studio candidate: separate package org.aalupaat.home.studio; no device testing; widget and notification hosting pending.' > evidence/DESKTOP_SCOPE.txt
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -883,22 +987,22 @@ jobs:
           mkdir -p delivery
           "$tools/apksigner" verify --verbose --print-certs "$apk" | tee delivery/SIGNATURE.txt
           "$tools/aapt" dump badging "$apk" > delivery/APK_INFO.txt
-          grep -F "package: name='org.aalupaat.home.clean'" delivery/APK_INFO.txt
-          cp "$apk" delivery/AALUPAAT-Clean-0.12.apk
-          (cd delivery && sha256sum AALUPAAT-Clean-0.12.apk > SHA256SUMS.txt)
+          grep -F "package: name='org.aalupaat.home.studio'" delivery/APK_INFO.txt
+          cp "$apk" delivery/AALUPAAT-Studio-0.12.1.apk
+          (cd delivery && sha256sum AALUPAAT-Studio-0.12.1.apk > SHA256SUMS.txt)
           cat delivery/SHA256SUMS.txt
           "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > delivery/MANIFEST.txt
           grep -F 'android.intent.category.HOME' delivery/MANIFEST.txt
           cp evidence/BASE_COMMIT.txt evidence/DESKTOP_SCOPE.txt delivery/
       - uses: actions/upload-artifact@v4
         with:
-          name: AALUPAAT-Clean-APK
+          name: AALUPAAT-Studio-APK
           path: delivery/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: AALUPAAT-Clean-Build-Evidence
+          name: AALUPAAT-Studio-Build-Evidence
           path: |
             evidence/
             core/build/reports/
