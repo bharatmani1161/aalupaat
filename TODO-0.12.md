@@ -16,3 +16,8 @@ Release gate: build and lint are not device tests. No root, flash, forced defaul
 - [ ] Emulator and Redmi 9i tests, including restore MIUI Home
 
 Current baseline: 0.12 initial layout build successful, not master-plan complete. Existing build-time patches must be preserved until materialized into a maintainable source tree. System-wide MIUI SystemUI replacement is out of scope on locked stock firmware.
+
+## Live development log
+
+- 2026-12-07: Studio candidate added original vector wallpaper, three icon treatments and central settings links. First two builds failed during source transformation, before compilation (runs 47784139336 and 47784263790).
+- 2026-12-07: Fixed nested icon expression, downloaded last successful build's source evidence, inspected actual layout and corrected wallpaper anchor and Home empty hint in commit `d94492785fed578316a16955c2e9d1893db3e004`. Retest pending. No new APK verified yet.
