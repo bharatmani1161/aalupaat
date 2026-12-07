@@ -1,4 +1,4 @@
-name: AALUPAAT Studio candidate build
+name: AALUPAAT Shell candidate build
 on:
   workflow_dispatch:
   push:
@@ -963,6 +963,82 @@ jobs:
           git add -N app/src/main/res/drawable/aalupaat_wallpaper.xml
           git diff --binary > evidence/STUDIO_SOURCE.patch
           printf '%s\n' 'Studio candidate: separate package org.aalupaat.home.studio; no device testing; widget and notification hosting pending.' > evidence/DESKTOP_SCOPE.txt
+      - name: Apply shell interaction batch
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'SHELLCODE'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          root=Path("app/src/main")
+          p=root/"kotlin/org/aalupaat/home/MainActivity.kt"
+          s=p.read_text()
+          def once(s,a,b):
+              assert s.count(a)==1, repr(a[:120])
+              return s.replace(a,b,1)
+          s=once(s,'    private var potatoBackdrop by mutableStateOf(true)','    private var dockPins by mutableStateOf<Set<String>>(emptySet())\n    private var potatoBackdrop by mutableStateOf(true)')
+          s=once(s,'potatoBackdrop = prefs.getBoolean("potato_backdrop", true)','potatoBackdrop = prefs.getBoolean("potato_backdrop", true)\n            dockPins = prefs.getStringSet("dock_pins", emptySet())?.toSet() ?: emptySet()')
+          s=once(s,'                        TextButton(onClick = { selectedId = null; openAppInfo(app) }) { Text(stringResource(R.string.app_info)) }','''                        TextButton(onClick = {
+                                      val next = Policy.togglePin(dockPins, app.entry.id)
+                                      if (next.size <= 5) { prefs.edit().putStringSet("dock_pins", next).apply(); dockPins = next; selectedId = null }
+                                  }) { Text(stringResource(if (app.entry.id in dockPins) R.string.undock_app else R.string.dock_app)) }
+                                  TextButton(onClick = { selectedId = null; openAppInfo(app) }) { Text(stringResource(R.string.app_info)) }
+                                  TextButton(onClick = {
+                                      selectedId = null
+                                      try { startActivity(Intent(Intent.ACTION_DELETE, android.net.Uri.fromParts("package", app.component.packageName, null))) }
+                                      catch (e: Exception) { openAppInfo(app) }
+                                  }) { Text(stringResource(R.string.uninstall_app), color = MaterialTheme.colorScheme.error) }''')
+          s=once(s,'                if (bottomDock) Surface(color = MaterialTheme.colorScheme.surfaceContainer) {\n                    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp)) { navigation() }\n                }','''                if (bottomDock) Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                              Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp) {
+                                  Column(Modifier.widthIn(max = 540.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+                                      val dockApps = apps.filter { it.entry.id in dockPins }.take(5)
+                                      if (dockApps.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                                          dockApps.forEach { app -> AppTile(app, Modifier.weight(1f)) { selectedId = app.entry.id } }
+                                      }
+                                      navigation()
+                                  }
+                              }
+                          }''')
+          s=once(s,'desktopAccent = 0; gridMode = 1; bottomDock = true; showLabels = true; showClock = false; workspace = 0; monoClock = true; layoutMode = 0','desktopAccent = 0; gridMode = 1; bottomDock = true; showLabels = false; showClock = false; workspace = 0; monoClock = true; layoutMode = 0; dockPins = emptySet(); iconStyle = 0; potatoBackdrop = true')
+          s=once(s,'                            Text(stringResource(R.string.control_scope), style = MaterialTheme.typography.bodySmall)' if '                            Text(stringResource(R.string.control_scope), style = MaterialTheme.typography.bodySmall)' in s else '                    Text(stringResource(R.string.control_scope), style = MaterialTheme.typography.bodySmall)','                    Text(stringResource(R.string.control_scope), style = MaterialTheme.typography.bodySmall)')
+          s=once(s,'            var careOpen by rememberSaveable { mutableStateOf(false) }','            var careOpen by rememberSaveable { mutableStateOf(false) }\n            var section by rememberSaveable { mutableIntStateOf(0) }')
+          # Keep all existing settings, adding a compact expandable group around the desktop options.
+          start=s.index('                                    LocalSwitch(R.string.potato_backdrop')
+          # Add headers at semantically meaningful positions without removing options.
+          s=once(s,'                                    LocalSwitch(R.string.potato_backdrop, potatoBackdrop)', '''                                    Text(stringResource(R.string.appearance_group), style = MaterialTheme.typography.titleLarge)
+                                              LocalSwitch(R.string.potato_backdrop, potatoBackdrop)''')
+          s=once(s,'                                    LocalSwitch(R.string.bottom_dock, bottomDock)', '''                                    HorizontalDivider()
+                                              Text(stringResource(R.string.dock_group), style = MaterialTheme.typography.titleLarge)
+                                              Text(stringResource(R.string.dock_help), style = MaterialTheme.typography.bodySmall)
+                                              LocalSwitch(R.string.bottom_dock, bottomDock)''')
+          s=s.replace('            var section by rememberSaveable { mutableIntStateOf(0) }\n','')
+          p.write_text(s)
+          for i,folder in enumerate(["values","values-ne"]):
+              p=root/"res"/folder/"strings.xml"
+              s=p.read_text()
+              for key,vals in {
+                "dock_app":("Pin to dock","डकमा राख्नुहोस्"),
+                "undock_app":("Remove from dock","डकबाट हटाउनुहोस्"),
+                "uninstall_app":("Uninstall","अनइन्स्टल"),
+                "appearance_group":("Appearance","रूप"),
+                "dock_group":("Dock and desktop","डक र डेस्कटप"),
+                "dock_help":("Hold an app to pin it to the dock. Up to five apps.","डकमा राख्न एप थिचिराख्नुहोस्। बढीमा पाँच एप।")
+              }.items():
+                  assert 'name="'+key+'"' not in s
+                  s=once(s,"</resources>",'    <string name="'+key+'">'+vals[i]+'</string>\n</resources>')
+              ET.fromstring(s)
+              p.write_text(s)
+          p=Path("app/build.gradle.kts")
+          s=p.read_text()
+          s=once(s,"versionCode = 13","versionCode = 14")
+          s=once(s,'versionName = "0.12.1-alpha"','versionName = "0.12.2-alpha"')
+          s=once(s,'applicationIdSuffix = ".studio"','applicationIdSuffix = ".shell"')
+          p.write_text(s)
+          print("Shell batch: floating dock, separate dock pins, uninstall intent and settings sections.")
+          SHELLCODE
+          python3 scripts/check-resources.py
+          git diff --binary > evidence/SHELL_SOURCE.patch
+          printf '%s\n' 'Shell candidate: org.aalupaat.home.shell; no device testing; real widget and notification hosting pending.' > evidence/DESKTOP_SCOPE.txt
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -988,22 +1064,22 @@ jobs:
           mkdir -p delivery
           "$tools/apksigner" verify --verbose --print-certs "$apk" | tee delivery/SIGNATURE.txt
           "$tools/aapt" dump badging "$apk" > delivery/APK_INFO.txt
-          grep -F "package: name='org.aalupaat.home.studio'" delivery/APK_INFO.txt
-          cp "$apk" delivery/AALUPAAT-Studio-0.12.1.apk
-          (cd delivery && sha256sum AALUPAAT-Studio-0.12.1.apk > SHA256SUMS.txt)
+          grep -F "package: name='org.aalupaat.home.shell'" delivery/APK_INFO.txt
+          cp "$apk" delivery/AALUPAAT-Shell-0.12.2.apk
+          (cd delivery && sha256sum AALUPAAT-Shell-0.12.2.apk > SHA256SUMS.txt)
           cat delivery/SHA256SUMS.txt
           "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > delivery/MANIFEST.txt
           grep -F 'android.intent.category.HOME' delivery/MANIFEST.txt
           cp evidence/BASE_COMMIT.txt evidence/DESKTOP_SCOPE.txt delivery/
       - uses: actions/upload-artifact@v4
         with:
-          name: AALUPAAT-Studio-APK
+          name: AALUPAAT-Shell-APK
           path: delivery/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: AALUPAAT-Studio-Build-Evidence
+          name: AALUPAAT-Shell-Build-Evidence
           path: |
             evidence/
             core/build/reports/
