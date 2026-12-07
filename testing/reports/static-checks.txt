@@ -1,0 +1,7 @@
+PASS XML parsing
+PASS English/Nepali resource parity
+PASS string references
+PASS no FLAG_SECURE in activity
+PASS no INTERNET permission
+PASS keyboard inset source present
+PASS search memoization source present

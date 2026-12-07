@@ -1,0 +1,3 @@
+# v0.2 verification
+Executed: pure Kotlin compilation and 133 standalone checks, XML/resource and archive checks (see reports). Android compilation blocked: SDK and Gradle absent, external DNS unavailable. No APK, emulator, Windows script execution, physical device or visual validation. No measured crash rate. v0.1 reports superseded.
+Manual QA gate: Android 10–15; portrait/landscape; 320dp and tablet; font scale 1.0, 1.3, 2.0; English/Nepali; Gboard installed and selected; keyboard open/close; long app labels; search, pin, launch, settings, screenshot and recording; process recreation; original launcher restoration. Record failures before release.

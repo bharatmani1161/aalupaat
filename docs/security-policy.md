@@ -1,0 +1,3 @@
+# Security policy
+
+Private disclosure through repository security advisories when configured by maintainer. Do not publish secrets, identifiers or user logs. No release signing keys in Git. Pin dependencies, review licenses, verify third-party action revisions and dependency checksums before release. CI action tags are used in this prototype; replace with reviewed commit SHAs before production. No release certification implied. Preserve Android sandbox, SELinux and verified boot when supported. No root or integrity bypass. Optional cloud must be off until consent. Never deploy unverified ROMs.

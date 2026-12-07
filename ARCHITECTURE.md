@@ -1,0 +1,17 @@
+# Architecture
+
+Device-independent app UI -> Android adapters -> standard Android framework. Pure policy core has no Android dependency. Normal APK uses the host Android runtime and sandbox. The package visibility declaration is restricted to launcher activities. No network, broad storage, root or accessibility permission is requested. Device health reads supported platform APIs; unsupported values are unknown. No hidden tracking.
+
+Future platform: pinned maintained AOSP branch -> common overlays/SystemUI/system services -> generic virtual targets -> compatible GSI -> verified device-specific kernel/HAL/vendor adapters. Linux userspace is optional and rootless initially; PRoot is not a strong isolation boundary. Never grant terminal system privileges. Keep platform signing keys out of source and CI logs.
+
+AaluRescue: catch recoverable errors at boundaries, preserve coroutine cancellation, bound retry, never swallow fatal errors or restart endlessly. Future full OS crash-loop recovery must be verified with platform mechanisms. SharedPreferences writes are not durable transaction guarantees. No global exception handler suppresses fatal failures.
+
+AaluCloud: optional provider adapters, local-first files, scoped OAuth, SAF DocumentsProvider, verified uploads, conflict copies, encryption/key recovery, bounded cache and explicit deletion. Google Drive is not RAM, app runtime storage or a guaranteed 15 GB free volume. The offline LocalTestProvider exercises storage and conflict behavior on a private local filesystem. Drive authentication and synchronization are pending.
+
+AaluFlex: DSU trial if supported; never repurpose A/B OTA slots. Dynamic partitions do not mean arbitrary shared encrypted userdata. Separate private data, share only explicit files via verified mechanisms. Preserve reserve space and original OS recovery. No implementation yet.
+
+FilesPanel lists the immediate children of a user-selected SAF tree on the IO dispatcher. Android brokers access and sharing. The file list and focus panel run inside the launcher process. The local provider in core is independently testable and is deliberately outside launcher startup. It stages writes in its private root, verifies a supplied length and digest, reads back the staged file and publishes with an exclusive hard link. Concurrent writers cannot replace existing data. Callers must use a private filesystem supporting hard links. Power-loss durability and cleanup of staging files after process death are pending.
+
+AaluTheme centralizes color selection and common dimensions. The Home widget host stores one user-selected widget ID and delegates binding and configuration to Android. UsagePanel reads aggregate usage from Android only when the user enables usage access. Up to five packages are displayed for today or the last seven calendar days. Totals are provider estimates. Presets and custom timers use monotonic time and a boot counter. They do not change notification or CPU policies.
+
+DocumentCopy asks for a destination tree, creates a new file through its provider, streams off the main thread and reopens the destination to verify its length and SHA-256 before displaying success. Failed/cancelled operations request deletion of only the new document. SAF grants and storage semantics belong to the provider. A confirmed delete targets a single selected file. Rename and delete controls are conditional on document capability flags. Folder recursive deletion is not exposed.

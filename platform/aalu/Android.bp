@@ -1,0 +1,8 @@
+// Stage a verified, appropriately signed release APK next to this file first.
+android_app_import {
+    name: "AaluHome",
+    apk: "AaluHome.apk",
+    presigned: true,
+    preprocessed: true,
+    product_specific: true,
+}

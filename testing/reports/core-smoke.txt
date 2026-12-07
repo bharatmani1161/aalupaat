@@ -1,0 +1,324 @@
+PASS: battery 20
+PASS: battery 21
+PASS: battery 5
+PASS: battery charging
+PASS: battery invalid
+PASS: battery missing
+PASS: thermal unknown
+PASS: thermal normal
+PASS: thermal moderate
+PASS: thermal severe
+PASS: thermal shutdown
+PASS: search case/space
+PASS: search Nepali
+PASS: search empty
+PASS: search missing
+PASS: pin toggle
+PASS: invalid pin
+PASS: corrupt theme
+PASS: valid theme
+PASS: retry bounded
+PASS: retry negative
+PASS: low storage
+PASS: storage missing
+PASS: storage boundary
+PASS: Unicode normalized search
+PASS: package search
+PASS: long search
+PASS: negative storage
+PASS: battery boundary -2
+PASS: battery boundary -1
+PASS: battery boundary 0
+PASS: battery boundary 1
+PASS: battery boundary 2
+PASS: battery boundary 3
+PASS: battery boundary 4
+PASS: battery boundary 5
+PASS: battery boundary 6
+PASS: battery boundary 7
+PASS: battery boundary 8
+PASS: battery boundary 9
+PASS: battery boundary 10
+PASS: battery boundary 11
+PASS: battery boundary 12
+PASS: battery boundary 13
+PASS: battery boundary 14
+PASS: battery boundary 15
+PASS: battery boundary 16
+PASS: battery boundary 17
+PASS: battery boundary 18
+PASS: battery boundary 19
+PASS: battery boundary 20
+PASS: battery boundary 21
+PASS: battery boundary 22
+PASS: battery boundary 23
+PASS: battery boundary 24
+PASS: battery boundary 25
+PASS: battery boundary 26
+PASS: battery boundary 27
+PASS: battery boundary 28
+PASS: battery boundary 29
+PASS: battery boundary 30
+PASS: battery boundary 31
+PASS: battery boundary 32
+PASS: battery boundary 33
+PASS: battery boundary 34
+PASS: battery boundary 35
+PASS: battery boundary 36
+PASS: battery boundary 37
+PASS: battery boundary 38
+PASS: battery boundary 39
+PASS: battery boundary 40
+PASS: battery boundary 41
+PASS: battery boundary 42
+PASS: battery boundary 43
+PASS: battery boundary 44
+PASS: battery boundary 45
+PASS: battery boundary 46
+PASS: battery boundary 47
+PASS: battery boundary 48
+PASS: battery boundary 49
+PASS: battery boundary 50
+PASS: battery boundary 51
+PASS: battery boundary 52
+PASS: battery boundary 53
+PASS: battery boundary 54
+PASS: battery boundary 55
+PASS: battery boundary 56
+PASS: battery boundary 57
+PASS: battery boundary 58
+PASS: battery boundary 59
+PASS: battery boundary 60
+PASS: battery boundary 61
+PASS: battery boundary 62
+PASS: battery boundary 63
+PASS: battery boundary 64
+PASS: battery boundary 65
+PASS: battery boundary 66
+PASS: battery boundary 67
+PASS: battery boundary 68
+PASS: battery boundary 69
+PASS: battery boundary 70
+PASS: battery boundary 71
+PASS: battery boundary 72
+PASS: battery boundary 73
+PASS: battery boundary 74
+PASS: battery boundary 75
+PASS: battery boundary 76
+PASS: battery boundary 77
+PASS: battery boundary 78
+PASS: battery boundary 79
+PASS: battery boundary 80
+PASS: battery boundary 81
+PASS: battery boundary 82
+PASS: battery boundary 83
+PASS: battery boundary 84
+PASS: battery boundary 85
+PASS: battery boundary 86
+PASS: battery boundary 87
+PASS: battery boundary 88
+PASS: battery boundary 89
+PASS: battery boundary 90
+PASS: battery boundary 91
+PASS: battery boundary 92
+PASS: battery boundary 93
+PASS: battery boundary 94
+PASS: battery boundary 95
+PASS: battery boundary 96
+PASS: battery boundary 97
+PASS: battery boundary 98
+PASS: battery boundary 99
+PASS: battery boundary 100
+PASS: battery boundary 101
+PASS: battery boundary 102
+PASS: focus duration -1
+PASS: focus duration 0
+PASS: focus duration 1
+PASS: focus duration 2
+PASS: focus duration 3
+PASS: focus duration 4
+PASS: focus duration 5
+PASS: focus duration 6
+PASS: focus duration 7
+PASS: focus duration 8
+PASS: focus duration 9
+PASS: focus duration 10
+PASS: focus duration 11
+PASS: focus duration 12
+PASS: focus duration 13
+PASS: focus duration 14
+PASS: focus duration 15
+PASS: focus duration 16
+PASS: focus duration 17
+PASS: focus duration 18
+PASS: focus duration 19
+PASS: focus duration 20
+PASS: focus duration 21
+PASS: focus duration 22
+PASS: focus duration 23
+PASS: focus duration 24
+PASS: focus duration 25
+PASS: focus duration 26
+PASS: focus duration 27
+PASS: focus duration 28
+PASS: focus duration 29
+PASS: focus duration 30
+PASS: focus duration 31
+PASS: focus duration 32
+PASS: focus duration 33
+PASS: focus duration 34
+PASS: focus duration 35
+PASS: focus duration 36
+PASS: focus duration 37
+PASS: focus duration 38
+PASS: focus duration 39
+PASS: focus duration 40
+PASS: focus duration 41
+PASS: focus duration 42
+PASS: focus duration 43
+PASS: focus duration 44
+PASS: focus duration 45
+PASS: focus duration 46
+PASS: focus duration 47
+PASS: focus duration 48
+PASS: focus duration 49
+PASS: focus duration 50
+PASS: focus duration 51
+PASS: focus duration 52
+PASS: focus duration 53
+PASS: focus duration 54
+PASS: focus duration 55
+PASS: focus duration 56
+PASS: focus duration 57
+PASS: focus duration 58
+PASS: focus duration 59
+PASS: focus duration 60
+PASS: focus duration 61
+PASS: focus duration 62
+PASS: focus duration 63
+PASS: focus duration 64
+PASS: focus duration 65
+PASS: focus duration 66
+PASS: focus duration 67
+PASS: focus duration 68
+PASS: focus duration 69
+PASS: focus duration 70
+PASS: focus duration 71
+PASS: focus duration 72
+PASS: focus duration 73
+PASS: focus duration 74
+PASS: focus duration 75
+PASS: focus duration 76
+PASS: focus duration 77
+PASS: focus duration 78
+PASS: focus duration 79
+PASS: focus duration 80
+PASS: focus duration 81
+PASS: focus duration 82
+PASS: focus duration 83
+PASS: focus duration 84
+PASS: focus duration 85
+PASS: focus duration 86
+PASS: focus duration 87
+PASS: focus duration 88
+PASS: focus duration 89
+PASS: focus duration 90
+PASS: focus duration 91
+PASS: focus duration 92
+PASS: focus duration 93
+PASS: focus duration 94
+PASS: focus duration 95
+PASS: focus duration 96
+PASS: focus duration 97
+PASS: focus duration 98
+PASS: focus duration 99
+PASS: focus duration 100
+PASS: focus duration 101
+PASS: focus duration 102
+PASS: focus duration 103
+PASS: focus duration 104
+PASS: focus duration 105
+PASS: focus duration 106
+PASS: focus duration 107
+PASS: focus duration 108
+PASS: focus duration 109
+PASS: focus duration 110
+PASS: focus duration 111
+PASS: focus duration 112
+PASS: focus duration 113
+PASS: focus duration 114
+PASS: focus duration 115
+PASS: focus duration 116
+PASS: focus duration 117
+PASS: focus duration 118
+PASS: focus duration 119
+PASS: focus duration 120
+PASS: focus duration 121
+PASS: focus duration 122
+PASS: focus duration 123
+PASS: focus duration 124
+PASS: focus duration 125
+PASS: focus duration 126
+PASS: focus duration 127
+PASS: focus duration 128
+PASS: focus duration 129
+PASS: focus duration 130
+PASS: focus duration 131
+PASS: focus duration 132
+PASS: focus duration 133
+PASS: focus duration 134
+PASS: focus duration 135
+PASS: focus duration 136
+PASS: focus duration 137
+PASS: focus duration 138
+PASS: focus duration 139
+PASS: focus duration 140
+PASS: focus duration 141
+PASS: focus duration 142
+PASS: focus duration 143
+PASS: focus duration 144
+PASS: focus duration 145
+PASS: focus duration 146
+PASS: focus duration 147
+PASS: focus duration 148
+PASS: focus duration 149
+PASS: focus duration 150
+PASS: focus duration 151
+PASS: focus duration 152
+PASS: focus duration 153
+PASS: focus duration 154
+PASS: focus duration 155
+PASS: focus duration 156
+PASS: focus duration 157
+PASS: focus duration 158
+PASS: focus duration 159
+PASS: focus duration 160
+PASS: focus duration 161
+PASS: focus duration 162
+PASS: focus duration 163
+PASS: focus duration 164
+PASS: focus duration 165
+PASS: focus duration 166
+PASS: focus duration 167
+PASS: focus duration 168
+PASS: focus duration 169
+PASS: focus duration 170
+PASS: focus duration 171
+PASS: focus duration 172
+PASS: focus duration 173
+PASS: focus duration 174
+PASS: focus duration 175
+PASS: focus duration 176
+PASS: focus duration 177
+PASS: focus duration 178
+PASS: focus duration 179
+PASS: focus duration 180
+PASS: focus duration 181
+PASS: focus overflow
+PASS: focus invalid clock
+PASS: focus expired
+PASS: focus absent
+PASS: focus bounded
+PASS: focus rounding
+PASS: focus zero
+323 checks passed
