@@ -886,7 +886,7 @@ jobs:
                                               }
                                               DesktopChoice(R.string.layout_mode, layoutMode,''')
           # Icon transformation is drawn at render time and does not allocate another bitmap.
-          s=re.sub(r'Image\(icon!!,\s*null,\s*Modifier\.size\(([^)]*\.dp)\)\)',r'Image(icon!!, null, Modifier.size(\1), colorFilter = when(iconStyle) { 1 -> androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) }); 2 -> androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary); else -> null })',s,count=1)
+          s=re.sub(r'Image\(icon!!,\s*null,\s*Modifier\.size\(([^\n]*?\.dp)\)\)',r'Image(icon!!, null, Modifier.size(\1), colorFilter = when(iconStyle) { 1 -> androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) }); 2 -> androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary); else -> null })',s,count=1)
           assert 'colorFilter = when(iconStyle)' in s, "Icon render anchor not found"
           # Settings links use Android's own settings activities and require no privileged permissions.
           anchor='                                    DesktopChoice(R.string.layout_mode, layoutMode,'
