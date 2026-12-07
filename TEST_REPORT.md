@@ -1,3 +1,16 @@
+# 2026-12-07 — Cloud launcher runs
+
+| Run | Observed result |
+| --- | --- |
+| 47772153172 / Preview 0.9 | Job success, build/lint/tests and APK verification steps success |
+| 47775481736 / Desktop 0.10 | Job success, build/lint/tests and APK verification steps success |
+| 47776058894 / Linux Desktop 0.11 | In progress when recorded; do not claim APK yet |
+| Physical Redmi 9i and emulator for these candidates | Not tested |
+
+Instrumentation APK compilation is not instrumentation execution. No claims of Android OS image compatibility, replaced MIUI controls, or performance verified. The independent Foundation CI was still failing on SDK provisioning in prior runs; the dedicated launcher workflow uses setup-android v4.
+
+---
+
 # Engineering verification · 2026-12-06
 Debian 13 cloud host, 3 visible cores, cgroup quota of 2 CPU cores and 8 GiB memory, 7.5 GiB free at audit time. No /dev/kvm. OpenJDK 21 runtime preinstalled. Downloaded JDK 17, checksum-verified Gradle 8.9, Android platform 35, build tools 35.0.0, platform tools and emulator.
 

@@ -1,3 +1,11 @@
+# 2026-12-07 — Linux Desktop 0.11 candidate
+
+- Previous 0.9 Preview and 0.10 Desktop cloud workflows completed successfully (runs 47772153172 and 47775481736). 0.10 retains HOME registration and uses separate debug package `.desktop`.
+- Approved 0.11 Linux Desktop changes are tracked in `.github/workflows/aalupaat-mobile-build.yml`, commit `7719f7137aedc6a1b89c6f7d922204c2de91f21a`. The workflow applies guarded transformations to the pinned source import, checks localized resources, compiles/lints, verifies the APK and exports source diff/build evidence. Six palette presets, three separate pinned-app workspaces, optional monospace clock, dock position, compact grid, app labels, optional battery/free space strip and actual Android settings shortcuts are implemented as build-time source changes. No new dependencies or permissions. Separate package `.linux` preserves older installations; default Home selection is user-controlled.
+- 0.11 run 47776058894 was in progress at this update; no physical device or emulator tests, performance measurements, full OS image, or system control replacement verified. Termux is optional and must be installed separately. Theme covers launcher screens only.
+
+---
+
 # Foundation engineering pass
 
 ## Multi-device ARM64 GSI preparation

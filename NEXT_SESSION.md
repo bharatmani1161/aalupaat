@@ -1,3 +1,11 @@
+# Next milestone — Linux Desktop 0.11
+
+1. Inspect [run 47776058894](https://github.com/bharatmani1161/aalupaat/actions/runs/47776058894). Require all build/lint/signature and HOME registration steps to pass before delivery. Use `AALUPAAT-Linux-APK` and `AALUPAAT-Linux-Build-Evidence`; record the APK checksum separately from the ZIP checksum.
+2. On Redmi 9i, install alongside MIUI and previous AALUPAAT packages. Open normally first; select default Home only when the user explicitly chooses to. Check all six themes, English/Nepali, workspace pin isolation across app restart, search, dock positions, file picker, app launching, Back/Recents, real notifications, volume keys and reboot. Record screenshots, memory and startup timings. Restore MIUI Home using Android default apps if desired. No OS flashing/unlock.
+3. Persist generated source into a dedicated reviewed source branch (currently build-time patch pipeline). Plan stable user-owned signing before an in-place debug-package upgrade; CI ephemeral debug signatures may differ.
+
+---
+
 # Resume development
 
 ## Current multi-device ARM64 track
