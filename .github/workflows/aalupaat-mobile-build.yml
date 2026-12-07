@@ -876,6 +876,7 @@ jobs:
           s=s.replace('if(tab==0)R.string.pin_hint else R.string.empty','if(tab==0)R.string.pinned else R.string.empty')
           # Guard against different whitespace in the earlier source patch.
           s=re.sub(r'(?m)^([ \t]*)(if\s*\(shown\.isEmpty\(\)\)\s*item\s*\{)',r'\1if (tab != 0) \2',s)
+          s=once(s,'if (!loading && shown.isEmpty()) item { Text(stringResource(if (tab == 0 && query.isBlank()) R.string.pin_hint else R.string.empty)) }','if (tab == 1 && !loading && shown.isEmpty()) item { Text(stringResource(R.string.empty)) }')
           # Hide the obsolete workspace selector in the clean desktop; the preference
           # engine remains compatible with earlier patches.
           s=once(s,'    private var layoutMode by mutableIntStateOf(0)','    private var iconStyle by mutableIntStateOf(0)\n    private var layoutMode by mutableIntStateOf(0)')
@@ -931,7 +932,7 @@ jobs:
               s=re.sub(pattern,r'\1\n                if (tab == 0 && potatoBackdrop) Image(painter = androidx.compose.ui.res.painterResource(R.drawable.aalupaat_wallpaper), contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)\n',s,count=1)
           else:
               # The previous reviewed patch may use a differently spaced Box.
-              pattern=r'(Box\(Modifier\.fillMaxSize\(\)\.padding\(padding\),\s*contentAlignment\s*=\s*Alignment\.TopCenter\)\s*\{)'
+              pattern=r'(Box\(Modifier\.fillMaxSize\(\)\.padding\(padding\)\.consumeWindowInsets\(padding\),\s*contentAlignment\s*=\s*Alignment\.TopCenter\)\s*\{)'
               assert re.search(pattern,s), "Wallpaper background anchor missing"
               s=re.sub(pattern,r'\1\n                if (tab == 0 && potatoBackdrop) Image(painter = androidx.compose.ui.res.painterResource(R.drawable.aalupaat_wallpaper), contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)\n',s,count=1)
           s=s.replace('layoutMode = 0;','layoutMode = 0; iconStyle = 0; potatoBackdrop = true;')
